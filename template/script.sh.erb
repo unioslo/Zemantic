@@ -1,0 +1,105 @@
+<%
+  # Read form fields from OOD context
+  form_model     = (defined?(context) && context.respond_to?(:model_path) && context.model_path ? context.model_path.to_s.strip : "")
+  form_storage   = (defined?(context) && context.respond_to?(:storage_dir) && context.storage_dir ? context.storage_dir.to_s.strip : "")
+  form_gpu_count = (defined?(context) && context.respond_to?(:ec_gpus)     && context.ec_gpus     ? context.ec_gpus.to_i         : 0)
+%>
+#!/usr/bin/env bash
+set -euo pipefail
+
+# --- OOD port from before.sh.erb ---
+: "${port:?port not set by before.sh.erb}"
+export OOD_PORT="${port}"
+
+MODEL_PATH="<%= form_model %>"
+STORAGE_DIR="<%= form_storage %>"
+GPU_COUNT="<%= form_gpu_count %>"
+
+echo "==> Node : $(hostname -f)"
+echo "==> GPUs : ${GPU_COUNT}"
+echo "==> Port : ${OOD_PORT}"
+echo "==> Model: ${MODEL_PATH:-<empty>}"
+echo "==> Storage: ${STORAGE_DIR:-<empty>}"
+
+# Validate at runtime
+if [ -z "${MODEL_PATH}" ]; then
+  echo "ERROR: Model path is empty. Set 'Path to LLM GGUF model file' in the form." >&2
+  exit 1
+fi
+if [ ! -f "${MODEL_PATH}" ]; then
+  echo "ERROR: Model file not found: ${MODEL_PATH}" >&2
+  exit 1
+fi
+if [ -z "${STORAGE_DIR}" ]; then
+  echo "ERROR: Storage directory is empty. Set 'Storage Directory' in the form." >&2
+  exit 1
+fi
+if [ ! -d "${STORAGE_DIR}" ]; then
+  echo "ERROR: Storage directory not found: ${STORAGE_DIR}" >&2
+  exit 1
+fi
+if [ ! -d "${STORAGE_DIR}/chroma_db" ]; then
+  echo "ERROR: ChromaDB not found in storage directory: ${STORAGE_DIR}/chroma_db" >&2
+  exit 1
+fi
+
+# --- Load modules ---
+# Allow overrides via env, else use tested defaults.
+PYTHON_MODULE="${PYTHON_MODULE:-Python/3.10.8-GCCcore-12.2.0}"
+CUDA_MODULE="${CUDA_MODULE:-CUDA/12.2.0}"
+
+if [ -f /etc/profile.d/modules.sh ]; then
+  # shellcheck disable=SC1091
+  source /etc/profile.d/modules.sh
+fi
+
+if command -v module >/dev/null 2>&1; then
+  module --quiet purge || true
+  module load "${PYTHON_MODULE}"
+  if [ "${GPU_COUNT}" -gt 0 ]; then
+    module load "${CUDA_MODULE}"
+  fi
+fi
+
+# Persistent virtualenv (simple)
+ENV_DIR="/fp/projects01/ec258/Sherin/myenvs/llm-serve-env"
+mkdir -p "$(dirname "$ENV_DIR")"
+
+if [ ! -f "$ENV_DIR/bin/activate" ]; then
+  echo "==> Creating virtualenv at $ENV_DIR ..."
+  python3 -m venv "$ENV_DIR"
+  source "$ENV_DIR/bin/activate"
+  python -m pip install --upgrade pip wheel setuptools
+
+  echo "==> Installing dependencies ..."
+  if [ "${GPU_COUNT:-0}" -gt 0 ]; then
+    # CUDA-enabled wheel channel (adjust cu version if needed)
+    pip install --no-cache-dir "llama-cpp-python>=0.3.0" \
+      --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu122
+  else
+    pip install --no-cache-dir "llama-cpp-python>=0.3.0"
+  fi
+  # Install RAG dependencies
+  pip install --no-cache-dir "chromadb>=0.4.0" "sentence-transformers>=2.2.0"
+  # UI dependency will be Gradio; install later lazily if missing
+else
+  echo "==> Reusing virtualenv at $ENV_DIR"
+  source "$ENV_DIR/bin/activate"
+fi
+
+export MODEL_PATH
+export STORAGE_DIR
+export USE_GPU=$([ "${GPU_COUNT}" -gt 0 ] && echo 1 || echo 0)
+
+# --- Minimal Gradio chat app (streams tokens) ---
+# Switch dependency from Streamlit to Gradio (installed earlier if not present)
+if ! python -c 'import gradio' 2>/dev/null; then
+  echo "==> Installing Gradio UI dependency ..."
+  pip install --no-cache-dir "gradio>=4,<5"
+fi
+
+echo "==> Starting Gradio on port ${OOD_PORT} ..."
+BASE_PATH="/node/${host}/${OOD_PORT}"
+echo "==> Base path: ${BASE_PATH}"
+
+exec python app.py

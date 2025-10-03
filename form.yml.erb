@@ -1,0 +1,52 @@
+---
+cluster: "fox"
+
+form:
+  - ec_mail_on_start
+  - auto_accounts
+  - global_fox_alacarte
+  - model_path
+  - storage_dir
+  - bc_num_hours
+  - ec_cpus
+  - ec_mem
+  - ec_gpus
+  - global_fox_gpugres
+
+attributes:
+  auto_accounts:
+    label: "Choose the Educloud project to run under:"
+
+  model_path:
+    label: "Path to LLM GGUF model file"
+    value: "/fp/projects01/ec367/Sherin/testllama/model/llama-2-7b-chat.Q2_K.gguf"
+    required: true
+    help: "<small>Absolute path to a local LLM .gguf file for text generation.</small>"
+
+  storage_dir:
+    label: "Storage Directory"
+    value: ""
+    required: true
+    help: "<small>Path to your Zotero Storage directory (the one used in Zembed app).</small>"
+
+  ec_mail_on_start:
+    label: "Send e-mail when session starts"
+    widget: "check_box"
+    value: "false"
+    help: |
+      <small>Using the e-mail your account is registered to</small>
+
+  ec_cpus:
+    widget: "hidden_field"
+    value: "4"
+
+  ec_mem:
+    widget: "hidden_field"
+    value: "24"
+
+  ec_gpus:
+    widget: "hidden_field"
+    value: "1"
+
+  bc_num_hours:
+    label: "Runtime (in hours)"

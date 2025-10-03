@@ -1,0 +1,8 @@
+---
+name: Zemantic
+category: Interactive Apps
+subcategory: AI
+role: batch_connect
+description: |
+        Zemantic app performs semantic search on your research data. Please make sure that you have run the Zembed app atleast once before running this app.
+
